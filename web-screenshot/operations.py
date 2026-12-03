@@ -7,9 +7,11 @@ Copyright end
 
 import base64
 import io
+import ipaddress
 import os
 import os.path
 import re
+import socket
 import tempfile
 import time
 import subprocess
@@ -27,6 +29,36 @@ logger = get_logger('web-screenshot')
 # an argument or smuggle shell metacharacters.
 _NETLOC_CHARS = re.compile(r'^[A-Za-z0-9.@:_\-\[\]%~]+$')
 _PATH_CHARS = re.compile(r'^[A-Za-z0-9._~!$&*+,;=:@/%()-]*$')
+
+
+def _is_public_address(host):
+    """Resolve the URL host and reject anything that is not a public
+    (globally routable) address. Blocks loopback, RFC1918 private ranges,
+    link-local (including cloud metadata at 169.254.169.254), and other
+    reserved/IANA-special ranges, in both IPv4 and IPv6, and whether the
+    host is given as a hostname, or a hex/octal/decimal-encoded IP.
+    """
+    # If the host is already a literal IP, validate it directly.
+    try:
+        addr = ipaddress.ip_address(host)
+        return not (addr.is_private or addr.is_loopback or addr.is_link_local
+                    or addr.is_reserved or addr.is_multicast or addr.is_unspecified)
+    except ValueError:
+        pass
+
+    # Hostname: resolve it and check every address it maps to. Checking all
+    # results defeats DNS rebinding tricks that return one public and one
+    # private address.
+    try:
+        addrinfos = socket.getaddrinfo(host, None)
+    except socket.gaierror:
+        raise ConnectorError("Unable to resolve URL host {0}".format(host))
+    for addrinfo in addrinfos:
+        ip = ipaddress.ip_address(addrinfo[4][0])
+        if ip.is_private or ip.is_loopback or ip.is_link_local \
+                or ip.is_reserved or ip.is_multicast or ip.is_unspecified:
+            return False
+    return True
 
 
 def create_file(file_name, file_content, file_type):
@@ -71,6 +103,15 @@ def _validate_url(url):
         raise ConnectorError("URL must start with http:// or https://")
     if not parsed.netloc:
         raise ConnectorError("URL must include a host")
+    # SSRF protection: resolve the host and reject internal/private targets
+    # (loopback, RFC1918, link-local/cloud metadata, reserved ranges).
+    hostname = parsed.hostname
+    if not hostname:
+        raise ConnectorError("URL must include a host")
+    if not _is_public_address(hostname):
+        raise ConnectorError(
+            "Requests to internal, private, loopback or link-local addresses "
+            "are not allowed")
     # Whitelist the characters allowed in each remaining component.
     if not _NETLOC_CHARS.match(parsed.netloc):
         raise ConnectorError("Invalid characters in URL host")
