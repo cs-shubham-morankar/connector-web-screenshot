@@ -1,9 +1,10 @@
 """
 Copyright start
 MIT License
-Copyright (c) 2024 Fortinet Inc
+Copyright (c) 2026 Fortinet Inc
 Copyright end
 """
+
 from connectors.core.connector import Connector, ConnectorError, get_logger
 from .operations import _check_health, operations
 

@@ -4,7 +4,7 @@
     {
       "uuid": "46764d2a-af18-46f6-bd70-29f0f38e08b4",
       "@type": "WorkflowCollection",
-      "name": "Sample - Web Screenshot - 1.0.0",
+      "name": "Sample - Web Screenshot - 1.0.1",
       "description": "Web Screenshot provides a service to take screenshot or thumbnail of any online web page in a couple of second.",
       "visible": true,
       "image": null,
@@ -68,7 +68,7 @@
                 "name": "Web Screenshot",
                 "config": "''",
                 "params": [],
-                "version": "1.0.0",
+                "version": "1.0.1",
                 "connector": "web-screenshot",
                 "operation": "take_screenshot",
                 "operationTitle": "Take Screenshot",

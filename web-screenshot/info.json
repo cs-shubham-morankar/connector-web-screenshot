@@ -1,6 +1,6 @@
 {
   "name": "web-screenshot",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "label": "Web Screenshot",
   "description": "Web Screenshot provides a service to take screenshot or thumbnail of any online web page in a couple of second.",
   "publisher": "Fortinet SE",
@@ -10,7 +10,7 @@
   "cs_approved": false,
   "cs_compatible": true,
   "category": "Utilities",
-  "help_online": "https://github.com/fortinet-fortisoar/connector-web-screenshot/blob/release/1.0.0/docs/WebScreenshotDoc.md",
+  "help_online": "https://github.com/fortinet-fortisoar/connector-web-screenshot/blob/release/1.0.1/docs/WebScreenshotDoc.md",
   "configuration": {
     "fields": [
       {

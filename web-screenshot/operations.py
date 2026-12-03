@@ -1,7 +1,7 @@
 """
 Copyright start
 MIT License
-Copyright (c) 2024 Fortinet Inc
+Copyright (c) 2026 Fortinet Inc
 Copyright end
 """
 
@@ -9,15 +9,24 @@ import base64
 import io
 import os
 import os.path
+import re
 import tempfile
 import time
 import subprocess
 from subprocess import Popen
+from urllib.parse import urlparse
 from PIL import Image
 from connectors.core.connector import get_logger, ConnectorError
 from integrations.crudhub import make_request, make_file_upload_request
 
 logger = get_logger('web-screenshot')
+
+# Allowed characters per URL component (RFC 3986 subsets). Deliberately
+# EXCLUDES quotes, backticks, backslash, angle brackets, pipes and any
+# whitespace/control characters, so a crafted URL can never break out of
+# an argument or smuggle shell metacharacters.
+_NETLOC_CHARS = re.compile(r'^[A-Za-z0-9.@:_\-\[\]%~]+$')
+_PATH_CHARS = re.compile(r'^[A-Za-z0-9._~!$&*+,;=:@/%()-]*$')
 
 
 def create_file(file_name, file_content, file_type):
@@ -43,11 +52,43 @@ def create_attachment(file_resp, desc):
         raise ConnectorError("{0}".format(e))
 
 
+def _validate_url(url):
+    """Validate the user-supplied URL to prevent OS command injection.
+
+    Only http/https URLs are accepted, and every component of the URL is
+    checked against a conservative character whitelist that excludes
+    quotes, backticks, backslash, shell metacharacters and all control
+    characters. This is a defense-in-depth check on top of running the
+    subprocess without a shell (see take_screenshot below).
+    """
+    if not url:
+        raise ConnectorError("URL is required")
+    # Reject any control characters or whitespace in the URL as a whole.
+    if re.search(r'[\x00-\x20\x7f-\x9f]', url):
+        raise ConnectorError("Invalid characters in URL")
+    parsed = urlparse(url)
+    if parsed.scheme not in ('http', 'https'):
+        raise ConnectorError("URL must start with http:// or https://")
+    if not parsed.netloc:
+        raise ConnectorError("URL must include a host")
+    # Whitelist the characters allowed in each remaining component.
+    if not _NETLOC_CHARS.match(parsed.netloc):
+        raise ConnectorError("Invalid characters in URL host")
+    if not _PATH_CHARS.match(parsed.path or ''):
+        raise ConnectorError("Invalid characters in URL path")
+    if parsed.query and not _PATH_CHARS.match(parsed.query):
+        raise ConnectorError("Invalid characters in URL query")
+    if parsed.fragment and not _PATH_CHARS.match(parsed.fragment):
+        raise ConnectorError("Invalid characters in URL fragment")
+    return url
+
+
 def take_screenshot(config, params):
     binary = config.get("path").strip()
     url = params.get("url").strip()
     if not url.startswith('http'):
         url = f"http://{url}"
+    url = _validate_url(url)
     width = config.get("width")
     height = config.get("height")
     t_width = config.get("t_width")
@@ -57,20 +98,24 @@ def take_screenshot(config, params):
     if "chrome" not in binary.lower():
         raise ConnectorError("Unable to find chrome binary")
 
-    cmd_parameter = ["--ignore-certificate-errors",
-                     # "--no-sandbox",
-                     "--incognito",
-                     "--disable-gpu",
-                     "--allow-running-insecure-content",
-                     "--disable-web-security",
-                     "--headless",
-                     "--virtual-time-budget=10000",
-                     f"--window-size={width},{height}",
-                     f"--screenshot=\'{tmp_path}\'",
-                     f"\'{url}\'"]
-    cmd_parameter = " ".join(cmd_parameter)
+    # Build the command as an argument list and run it WITHOUT a shell.
+    # Passing a list (instead of a flattened, shell-interpreted string)
+    # ensures the URL is treated as a single argument by the browser and
+    # can never be interpreted as shell metacharacters.
+    cmd = [binary,
+           "--ignore-certificate-errors",
+           # "--no-sandbox",
+           "--incognito",
+           "--disable-gpu",
+           "--allow-running-insecure-content",
+           "--disable-web-security",
+           "--headless",
+           "--virtual-time-budget=10000",
+           f"--window-size={width},{height}",
+           f"--screenshot={tmp_path}",
+           url]
     try:
-        proc = Popen(f"{binary} {cmd_parameter}", shell=True)
+        proc = Popen(cmd)
         try:
             proc.communicate(timeout=1000)
         except subprocess.TimeoutExpired as e:
